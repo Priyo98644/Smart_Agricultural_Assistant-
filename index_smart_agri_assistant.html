@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Smart Agriculture Assistant — West Bengal</title>
+  <meta name="description" content="Crop suggestions, mandi prices and simple weather/irrigation guidance for West Bengal farmers." />
+
+  <!-- Inline CSS: modern green theme, single-file portability -->
+  <style>
+    :root {
+      --bg: #26d126c2;
+      --card: #ffffff;
+      --accent: #2e7d32; /* deep green */
+      --muted: #6b6b6b;
+      --accent-2: #66bb6a;
+      --glass: rgba(255, 255, 255, 0.7);
+      --maxw: 1100px;
+      font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: linear-gradient(180deg, #eef9ee 0%, var(--bg) 100%); color: #123; padding: 18px; }
+    .container { max-width: var(--maxw); margin: 0 auto; }
+    header { display: flex; align-items: center; gap: 16px; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo {
+      width: 56px; height: 56px; border-radius: 12px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      display: flex; align-items: center; justify-content: center;
+      color: white; font-weight: 700; font-size: 20px;
+      box-shadow: 0 6px 18px rgba(46, 125, 50, 0.18);
+    }
+    h1 { margin: 0; font-size: 20px; }
+    p.lead { margin: 4px 0 18px; color: var(--muted); font-size: 13px; }
+
+    nav { margin-top: 18px; background: transparent; }
+    .nav { display: flex; gap: 8px; flex-wrap: wrap; }
+    .nav button {
+      background: transparent; border: 1px solid rgba(18, 52, 86, 0.06);
+      padding: 10px 14px; border-radius: 10px; cursor: pointer;
+    }
+    .nav button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+    main { margin-top: 18px; display: grid; grid-template-columns: 1fr; gap: 18px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 360px; gap: 18px; }
+
+    .card {
+      background: var(--card); padding: 16px; border-radius: 12px;
+      box-shadow: 0 6px 20px rgba(18, 52, 86, 0.06);
+    }
+    label { display: block; font-weight: 600; margin-bottom: 6px; }
+    select, input[type="number"], input[type="text"] { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #e6e6e6; }
+    .small { font-size: 13px; color: var(--muted); }
+    button.primary { background: var(--accent); color: #fff; border: none; padding: 10px 14px; border-radius: 10px; cursor: pointer; }
+    .result { margin-top: 12px; padding: 12px; border-radius: 10px; background: linear-gradient(180deg, rgba(102, 187, 106, 0.08), rgba(46, 125, 50, 0.04)); border: 1px solid rgba(46, 125, 50, 0.06); }
+
+    .prices { display: flex; flex-direction: column; gap: 8px; }
+    .price-row { display: flex; align-items: center; justify-content: space-between; padding: 10px; border-radius: 8px; border: 1px dashed rgba(0, 0, 0, 0.03); }
+    .muted { color: var(--muted); }
+    footer { margin-top: 30px; padding: 12px; text-align: center; color: var(--muted); font-size: 13px; }
+
+    /* Loader (full-screen subtle) */
+    #globalLoader {
+      position: fixed; inset: 0; display:flex; align-items:center; justify-content:center;
+      background: rgba(255,255,255,0.85); z-index: 9999; visibility: hidden; opacity: 0;
+      transition: opacity 180ms ease, visibility 180ms;
+    }
+    #globalLoader.show { visibility: visible; opacity: 1; }
+    .loader-ring {
+      width: 64px; height: 64px; border-radius: 50%;
+      border: 6px solid rgba(46,125,50,0.12); border-top-color: var(--accent);
+      animation: loaderSpin 0.95s linear infinite;
+      box-shadow: 0 6px 20px rgba(46,125,50,0.12);
+    }
+    @keyframes loaderSpin { to { transform: rotate(360deg); } }
+
+    /* small helper: centered loader inside cards */
+    .card .loader-inline { display:none; margin:8px auto; }
+    .card .loader-inline.show { display:block; }
+
+    /* responsive */
+    @media (max-width: 880px) { .grid-2 { grid-template-columns: 1fr; } .logo { width: 48px; height: 48px; } }
+  </style>
+</head>
+<body>
+  <div id="globalLoader"><div class="loader-ring" role="status" aria-hidden="true"></div></div>
+
+  <div class="container">
+    <header>
+      <div class="brand">
+        <div class="logo">AG</div>
+        <div>
+          <h1>Smart Agriculture Assistant — West Bengal</h1>
+          <p class="lead">Crop suggestions • Kolkata & regional mandi prices • Weather & simple irrigation tips</p>
+        </div>
+      </div>
+    </header>
+
+    <nav>
+      <div class="nav">
+        <button id="nav-crop" class="active">Crop Recommendation</button>
+        <button id="nav-price">Market Prices</button>
+        <button id="nav-weather">Weather & Irrigation</button>
+      </div>
+    </nav>
+
+    <main>
+      <!-- Crop Recommendation Section -->
+      <section id="section-crop" class="card">
+        <h2>🌱 Crop Recommendation</h2>
+        <p class="small">Tell the site about your district, season and soil — get a suggested crop and short guidance.</p>
+
+        <div style="display:flex; gap:12px; flex-wrap:wrap; margin-top:12px;">
+          <div style="flex:1; min-width:200px">
+            <label for="district">District</label>
+            <select id="district">
+              <option value="kolkata">Kolkata</option>
+              <option value="hooghly">Hooghly</option>
+              <option value="nadia">Nadia</option>
+              <option value="burdwan">Bardhaman</option>
+              <option value="north24">North 24 Parganas</option>
+              <option value="south24">South 24 Parganas</option>
+              <option value="malda">Malda</option>
+              <option value="siliguri">Siliguri</option>
+            </select>
+          </div>
+
+          <div style="width:160px">
+            <label for="season">Season</label>
+            <select id="season">
+              <option value="kharif">Kharif (monsoon)</option>
+              <option value="rabi">Rabi (winter)</option>
+              <option value="summer">Summer</option>
+            </select>
+          </div>
+
+          <div style="width:160px">
+            <label for="soil">Soil type</label>
+            <select id="soil">
+              <option value="alluvial">Alluvial</option>
+              <option value="laterite">Laterite</option>
+              <option value="deltaic">Deltaic</option>
+              <option value="sandy">Sandy</option>
+            </select>
+          </div>
+
+          <div style="width:120px">
+            <label for="area">Area (hectares)</label>
+            <input id="area" type="number" min="0.01" step="0.01" value="0.5" />
+          </div>
+        </div>
+
+        <div style="margin-top:12px; display:flex; gap:8px;">
+          <button id="btnSuggest" class="primary">Get Suggestion</button>
+          <button id="btnReset" style="background:#eee;border:none;padding:10px 12px;border-radius:8px;cursor:pointer;">Reset</button>
+        </div>
+
+        <div class="loader-inline" id="cropInlineLoader"><div class="loader-ring" style="width:40px;height:40px;border-width:4px;"></div></div>
+
+        <div id="cropResult" class="result" style="display:none"></div>
+
+        <small class="small" style="display:block; margin-top:10px">This recommendation is a lightweight rule-based system for demonstration. For production use, integrate local soil lab data and seasonal stats.</small>
+      </section>
+
+      <div class="grid-2">
+        <!-- Market Prices -->
+        <section id="section-price" class="card" style="min-height:220px; display:none;">
+          <h2>🛒 Market Price Dashboard</h2>
+          <p class="small">Sample mandi prices. Replace with live data or scrape official mandi feeds for real deployments.</p>
+
+          <div style="display:flex; gap:8px; margin-top:10px; align-items:center;">
+            <select id="marketSelect" style="flex:1; min-width:140px">
+              <option value="kolkata">Kolkata (Sealdah)</option>
+              <option value="howrah">Howrah</option>
+              <option value="siliguri">Siliguri</option>
+              <option value="malda">Malda</option>
+            </select>
+            <button id="btnRefreshPrices" class="primary">Refresh</button>
+          </div>
+
+          <div class="loader-inline" id="pricesInlineLoader"><div class="loader-ring" style="width:36px;height:36px;border-width:4px;"></div></div>
+
+          <div id="prices" style="margin-top:12px"></div>
+
+          <small class="small" style="display:block; margin-top:10px">Tip: For hackathon, show historical changes using simple charts or sparklines (JS only).</small>
+        </section>
+
+        <!-- Weather & Irrigation -->
+        <aside id="section-weather" class="card" style="display:none;">
+          <h3>🌤 Weather — Kolkata (default)</h3>
+          <div id="weatherBlock" style="margin-top:8px">
+            <p class="muted">Click "Get Weather" to fetch latest conditions (open API, no key required).</p>
+            <div style="display:flex; gap:8px; margin-top:8px">
+              <button id="btnGetWeather" class="primary">Get Weather</button>
+              <button id="btnIrrigation" style="background:#fff;border:1px solid var(--accent);padding:10px 12px;border-radius:8px;cursor:pointer;">Irrigation Tip</button>
+            </div>
+
+            <div class="loader-inline" id="weatherInlineLoader"><div class="loader-ring" style="width:36px;height:36px;border-width:4px;"></div></div>
+
+            <div id="weatherResult" class="result" style="display:none; margin-top:10px"></div>
+          </div>
+
+          <small class="small" style="display:block; margin-top:10px">Notes: This uses public open-meteo.com endpoints for demo. In production use official forecast sources and local gauges for irrigation alerts.</small>
+        </aside>
+      </div>
+
+      <!-- Advanced Fertilizer Recommendation Card -->
+      <section class="card" id="fertCard" style="display:none;">
+        <h2>🧪 Advanced Fertilizer Recommendation</h2>
+
+        <label for="fert-crop">Select Crop</label>
+        <select id="fert-crop">
+          <option value="rice">Rice</option>
+          <option value="wheat">Wheat</option>
+          <option value="potato">Potato</option>
+          <option value="maize">Maize</option>
+        </select>
+
+        <label for="ph">Soil pH</label>
+        <input id="ph" type="number" step="0.1" placeholder="e.g. 6.5" />
+
+        <label for="n">Nitrogen (N) level</label>
+        <select id="n">
+          <option value="3">High</option>
+          <option value="2">Medium</option>
+          <option value="1">Low</option>
+        </select>
+
+        <label for="p">Phosphorus (P) level</label>
+        <select id="p">
+          <option value="3">High</option>
+          <option value="2">Medium</option>
+          <option value="1">Low</option>
+        </select>
+
+        <label for="k">Potassium (K) level</label>
+        <select id="k">
+          <option value="3">High</option>
+          <option value="2">Medium</option>
+          <option value="1">Low</option>
+        </select>
+
+        <div style="display:flex; gap:8px; margin-top:12px;">
+          <button id="btnFert" class="primary">Get Smart Recommendation</button>
+          <button id="btnClearFert" style="background:#eee;border:none;padding:10px 12px;border-radius:8px;cursor:pointer;">Clear</button>
+        </div>
+
+        <div class="loader-inline" id="fertInlineLoader"><div class="loader-ring" style="width:36px;height:36px;border-width:4px;"></div></div>
+
+        <div id="fert-result" class="result" style="display:none; margin-top:10px; white-space:pre-wrap;"></div>
+      </section>
+
+    </main>
+
+    <footer class="container"> <strong> Built for hackathon demo • Made with ❤ for West Bengal agriculture. </strong> </footer>
+  </div>
+
+  <!-- Inline JS: single-file behaviour and logic -->
+  <script>
+    // ---------- Helpers ----------
+    const globalLoader = document.getElementById("globalLoader");
+    function showGlobalLoader() { globalLoader.classList.add("show"); }
+    function hideGlobalLoader() { globalLoader.classList.remove("show"); }
+
+    function showInline(id) { document.getElementById(id).classList.add("show"); }
+    function hideInline(id) { document.getElementById(id).classList.remove("show"); }
+
+    // ---------- Navigation ----------
+    const secCrop = document.getElementById("section-crop");
+    const secPrice = document.getElementById("section-price");
+    const secWeather = document.getElementById("section-weather");
+    const fertCard = document.getElementById("fertCard");
+    const navCrop = document.getElementById("nav-crop");
+    const navPrice = document.getElementById("nav-price");
+    const navWeather = document.getElementById("nav-weather");
+
+    function showSection(which) {
+      secCrop.style.display = which === "crop" ? "block" : "none";
+      secPrice.style.display = which === "price" ? "block" : "none";
+      secWeather.style.display = which === "weather" ? "block" : "none";
+      // fertilizer card is visible on price or weather view as well
+      if (which === "crop") fertCard.style.display = "none"; else fertCard.style.display = "block";
+
+      [navCrop, navPrice, navWeather].forEach((n) => n.classList.remove("active"));
+      if (which === "crop") navCrop.classList.add("active");
+      if (which === "price") navPrice.classList.add("active");
+      if (which === "weather") navWeather.classList.add("active");
+    }
+    navCrop.addEventListener("click", () => showSection("crop"));
+    navPrice.addEventListener("click", () => showSection("price"));
+    navWeather.addEventListener("click", () => showSection("weather"));
+    // start view
+    showSection("crop");
+
+    // ---------- Crop Suggestion: rule-based ----------
+    const knowledge = {
+      kharif: {
+        alluvial: { suggest: "Rice (short-duration Swarna / Aman)", notes: "Good during monsoon; ensure proper transplanting and drainage." },
+        deltaic: { suggest: "Rice (Aman), Jute", notes: "Deltaic regions favour rice & jute during monsoon." },
+        laterite: { suggest: "Groundnut, Maize", notes: "Laterite soils suit groundnut and maize with good fertilizer management." },
+        sandy: { suggest: "Millets, Pulses", notes: "Sandy soils need moisture retention; consider mulching." },
+      },
+      rabi: {
+        alluvial: { suggest: "Wheat, Potato, Vegetables", notes: "Alluvial plains are excellent for potatoes—very common in WB." },
+        deltaic: { suggest: "Vegetables, Mustard", notes: "Raised beds and drainage help." },
+        laterite: { suggest: "Maize, Pulses", notes: "Use organic matter to improve fertility." },
+        sandy: { suggest: "Pulses, Oilseeds", notes: "Drought-tolerant crops recommended." },
+      },
+      summer: {
+        alluvial: { suggest: "Bengal Gram, Vegetables (okra)", notes: "Manage irrigation during hot months." },
+        deltaic: { suggest: "Vegetables, Summer paddy (where irrigated)", notes: "Irrigation is essential; monitor salinity in delta." },
+        laterite: { suggest: "Groundnut, Sunflower", notes: "Low fertility; add compost." },
+        sandy: { suggest: "Millets", notes: "Low-water crops perform better." },
+      },
+    };
+
+    const yieldPerHa = {
+      "Rice (short-duration Swarna / Aman)": 5.0,
+      "Rice (Aman), Jute": 4.5,
+      "Jute": 2.5,
+      "Groundnut, Maize": 2.0,
+      "Millets, Pulses": 1.2,
+      "Wheat, Potato, Vegetables": 20.0,
+      "Vegetables, Mustard": 8.0,
+      "Maize, Pulses": 3.0,
+      "Pulses, Oilseeds": 1.0,
+      "Bengal Gram, Vegetables (okra)": 1.5,
+      "Vegetables, Summer paddy (where irrigated)": 6.0,
+      "Groundnut, Sunflower": 1.8,
+    };
+
+    document.getElementById("btnSuggest").addEventListener("click", () => {
+      const dist = document.getElementById("district").value;
+      const season = document.getElementById("season").value;
+      const soil = document.getElementById("soil").value;
+      const area = Number(document.getElementById("area").value) || 0.5;
+      const out = document.getElementById("cropResult");
+
+      // show inline loader
+      showInline("cropInlineLoader");
+      out.style.display = "none";
+
+      setTimeout(() => {
+        let entry = (knowledge[season] && knowledge[season][soil]) ? knowledge[season][soil] : null;
+        if (!entry) {
+          hideInline("cropInlineLoader");
+          out.style.display = "block";
+          out.innerHTML = '<strong>No suggestion found</strong><div class="small">Try other season/soil choices.</div>';
+          return;
+        }
+
+        const suggested = entry.suggest;
+        let est = 2.0;
+        for (const k in yieldPerHa) {
+          // match by checking if suggested contains the key's first token (best-effort)
+          const firstToken = k.split(",")[0].trim();
+          if (suggested.includes(firstToken) || k === suggested) {
+            est = yieldPerHa[k];
+            break;
+          }
+        }
+
+        const expectedTotal = (est * area).toFixed(2);
+        hideInline("cropInlineLoader");
+        out.style.display = "block";
+        out.innerHTML = `
+          <strong>Suggested: ${suggested}</strong>
+          <div class="small" style="margin-top:6px">${entry.notes}</div>
+          <div style="margin-top:10px">Estimated yield for <strong>${area} ha</strong>: <strong>${expectedTotal} tonnes</strong> (approx.)</div>
+          <div style="margin-top:8px" class="small">Quick tips: Use certified seeds, maintain spacing, test local soil and follow recommended fertilizer schedule from Krishi Vigyan Kendra.</div>
+        `;
+      }, 600); // small simulated delay for UX
+    });
+
+    document.getElementById("btnReset").addEventListener("click", () => {
+      document.getElementById("district").value = "kolkata";
+      document.getElementById("season").value = "kharif";
+      document.getElementById("soil").value = "alluvial";
+      document.getElementById("area").value = "0.5";
+      document.getElementById("cropResult").style.display = "none";
+    });
+
+    // ---------- Market price dashboard ----------
+    const samplePrices = {
+      kolkata: [
+        { crop: "Tomato", price: 28, change: 3 },
+        { crop: "Potato", price: 22, change: -2 },
+        { crop: "Onion", price: 30, change: 1 },
+        { crop: "Rice (Paddy)", price: 2000, change: 0 },
+      ],
+      howrah: [
+        { crop: "Tomato", price: 27, change: 2 },
+        { crop: "Potato", price: 20, change: -3 },
+        { crop: "Onion", price: 31, change: 2 },
+        { crop: "Rice (Paddy)", price: 1980, change: 1 },
+      ],
+      siliguri: [
+        { crop: "Tomato", price: 35, change: 5 },
+        { crop: "Potato", price: 24, change: 0 },
+        { crop: "Onion", price: 32, change: -1 },
+        { crop: "Rice (Paddy)", price: 2100, change: 2 },
+      ],
+      malda: [
+        { crop: "Tomato", price: 26, change: -1 },
+        { crop: "Potato", price: 19, change: -2 },
+        { crop: "Onion", price: 29, change: 0 },
+        { crop: "Rice (Paddy)", price: 1950, change: -5 },
+      ],
+    };
+
+    function renderPrices(market) {
+      const container = document.getElementById("prices");
+      container.innerHTML = "";
+      const rows = samplePrices[market] || samplePrices["kolkata"];
+
+      const header = document.createElement("div");
+      header.className = "small muted";
+      header.textContent = "Prices shown in ₹/kg (except paddy shown in ₹/quintal for demo)";
+      container.appendChild(header);
+
+      const list = document.createElement("div");
+      list.className = "prices";
+
+      rows.forEach((r) => {
+        const row = document.createElement("div");
+        row.className = "price-row";
+        const left = document.createElement("div");
+        left.innerHTML = `<strong>${r.crop}</strong><div class="small muted">Market: ${market}</div>`;
+        const right = document.createElement("div");
+        const sign = r.change > 0 ? "↑" : r.change < 0 ? "↓" : "–";
+        right.innerHTML = `<div style="text-align:right"><strong>${r.price}${r.crop.indexOf("Rice") !== -1 ? " /qtl" : " /kg"}</strong><div class="small" style="color:${r.change > 0 ? "green" : "red"}">${sign} ${Math.abs(r.change)}%</div></div>`;
+        row.appendChild(left);
+        row.appendChild(right);
+        list.appendChild(row);
+      });
+
+      container.appendChild(list);
+    }
+
+    document.getElementById("btnRefreshPrices").addEventListener("click", () => {
+      const market = document.getElementById("marketSelect").value;
+      // show inline loader
+      showInline("pricesInlineLoader");
+      document.getElementById("prices").style.opacity = 0.6;
+
+      setTimeout(() => {
+        // demo: simulate slight random changes
+        samplePrices[market].forEach((it) => {
+          const drift = Math.round(Math.random() * 3 - 1.5);
+          it.price = Math.max(1, it.price + drift);
+          it.change = drift;
+        });
+        renderPrices(market);
+        hideInline("pricesInlineLoader");
+        document.getElementById("prices").style.opacity = 1;
+      }, 700);
+    });
+
+    // initial render
+    renderPrices("kolkata");
+
+    // ---------- Weather & irrigation (Open-Meteo) ----------
+    const defaultCoords = { lat: 22.5726, lon: 88.3639 };
+
+    async function fetchWeather(lat, lon) {
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current_weather=true&hourly=relativehumidity_2m,precipitation_probability&timezone=Asia%2FKolkata`;
+      try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error("Weather fetch failed");
+        const data = await res.json();
+        return data;
+      } catch (e) {
+        console.warn(e);
+        return null;
+      }
+    }
+
+    document.getElementById("btnGetWeather").addEventListener("click", async () => {
+      const block = document.getElementById("weatherResult");
+      // inline loader
+      showInline("weatherInlineLoader");
+      block.style.display = "none";
+
+      const data = await fetchWeather(defaultCoords.lat, defaultCoords.lon);
+      hideInline("weatherInlineLoader");
+
+      if (!data || !data.current_weather) {
+        block.style.display = "block";
+        block.innerHTML = '<strong>Unable to fetch live weather.</strong><div class="small">You can still rely on offline logic in the demo.</div>';
+        return;
+      }
+
+      const cw = data.current_weather;
+      const humidity = (data.hourly && data.hourly.relativehumidity_2m && data.hourly.relativehumidity_2m[0]) || "N/A";
+      const precipProb = (data.hourly && data.hourly.precipitation_probability && data.hourly.precipitation_probability[0]) || 0;
+
+      block.style.display = "block";
+      block.innerHTML = `
+        <div><strong>Temp:</strong> ${cw.temperature}°C</div>
+        <div><strong>Wind:</strong> ${cw.windspeed} km/h</div>
+        <div><strong>Humidity (approx):</strong> ${humidity}%</div>
+        <div><strong>Precipitation chance (next hour):</strong> ${precipProb}%</div>
+      `;
+
+      // simple irrigation advice rule
+      const advice = document.getElementById("btnIrrigation");
+      if (precipProb >= 40) {
+        advice.textContent = "Skip irrigation — rain likely";
+      } else if (humidity !== "N/A" && humidity > 70) {
+        advice.textContent = "Delay irrigation — humidity high";
+      } else {
+        advice.textContent = "Irrigate within 24 hours if soil dry";
+      }
+    });
+
+    // quick irrigation tip (when user hasn't fetched weather)
+    document.getElementById("btnIrrigation").addEventListener("click", () => {
+      const block = document.getElementById("weatherResult");
+      block.style.display = "block";
+      block.innerHTML = `<div><strong>Irrigation tip (offline rule):</strong></div>
+        <ul class="small">
+          <li>Check soil: if top 3 cm is dry → irrigate.</li>
+          <li>If rain expected within 12 hrs → skip irrigation.</li>
+          <li>In hot months, water early morning or late evening to reduce loss.</li>
+        </ul>`;
+    });
+
+    // ---------- Advanced Fertilizer System ----------
+    document.getElementById("btnFert").addEventListener("click", () => {
+      // show inline loader
+      showInline("fertInlineLoader");
+      document.getElementById("fert-result").style.display = "none";
+
+      setTimeout(() => {
+        smartFertilizer();
+        hideInline("fertInlineLoader");
+      }, 550);
+    });
+
+    document.getElementById("btnClearFert").addEventListener("click", () => {
+      document.getElementById("ph").value = "";
+      document.getElementById("n").value = "3";
+      document.getElementById("p").value = "3";
+      document.getElementById("k").value = "3";
+      document.getElementById("fert-result").style.display = "none";
+    });
+
+    function smartFertilizer() {
+      const crop = document.getElementById("fert-crop").value;
+      const phInput = document.getElementById("ph").value;
+      const ph = phInput === "" ? null : parseFloat(phInput);
+      const N = parseInt(document.getElementById("n").value, 10);
+      const P = parseInt(document.getElementById("p").value, 10);
+      const K = parseInt(document.getElementById("k").value, 10);
+
+      let output = "";
+
+      // pH Analysis
+      if (ph === null || Number.isNaN(ph)) {
+        output += "⚠️ pH not provided — consider testing soil pH for precise advice.\n\n";
+      } else {
+        if (ph < 6) {
+          output += "⚠️ Soil is acidic. Recommendation: Apply Lime (Quicklime/Calcic lime) ~150–250 kg/acre depending on severity.\n\n";
+        } else if (ph > 7.5) {
+          output += "⚠️ Soil is alkaline. Recommendation: Apply Gypsum ~100–200 kg/acre and consider organic matter.\n\n";
+        } else {
+          output += "✔ pH level is within a good range.\n\n";
+        }
+      }
+
+      // NPK Analysis helper
+      function npkAdvice(level, nutrient) {
+        if (level === 1) return `🔴 ${nutrient} Low → Apply recommended fertiliser (see qty below).\n`;
+        if (level === 2) return `🟡 ${nutrient} Medium → Light top-up recommended.\n`;
+        return `🟢 ${nutrient} Sufficient.\n`;
+      }
+
+      output += npkAdvice(N, "Nitrogen");
+      output += npkAdvice(P, "Phosphorus");
+      output += npkAdvice(K, "Potassium");
+
+      output += "\nSuggested Fertilizers & Approx. Quantities (per acre) based on deficiency:\n";
+
+      // Nitrogen quantities (approx)
+      if (N === 1) output += "- Nitrogen low: Urea 50–80 kg/acre (split applications).\n";
+      else if (N === 2) output += "- Nitrogen medium: Urea 20–40 kg/acre (top-up).\n";
+
+      // Phosphorus
+      if (P === 1) output += "- Phosphorus low: DAP 40–60 kg/acre or Single Super Phosphate equivalent.\n";
+      else if (P === 2) output += "- Phosphorus medium: DAP 15–30 kg/acre.\n";
+
+      // Potassium
+      if (K === 1) output += "- Potassium low: MOP (Potash) 20–40 kg/acre.\n";
+      else if (K === 2) output += "- Potassium medium: MOP 10–20 kg/acre.\n";
+
+      // Crop-specific boosts
+      output += "\nCrop-specific recommendations:\n";
+      if (crop === "rice") {
+        output += "- Rice: Zinc sulphate 10–15 kg/acre if zinc deficiency suspected; prefer split N application during tillering and panicle initiation.\n";
+      } else if (crop === "wheat") {
+        output += "- Wheat: Consider basal DAP and split urea; zinc sulphate 10 kg/acre if soils low in Zn.\n";
+      } else if (crop === "potato") {
+        output += "- Potato: Higher K required; use MOP and add FYM/compost 3–5 t/acre.\n";
+      } else if (crop === "maize") {
+        output += "- Maize: Apply starter P at sowing (DAP) and split N; consider 3-way split for N.\n";
+      }
+
+      // Practical tips
+      output += "\nPractical tips:\n- Always follow local extension/KVK recommendations and label rates.\n- Consider a soil test report (kg/ha) for precise dosing.\n- Incorporate organic matter (FYM/compost) to improve nutrient use efficiency.\n";
+
+      const resBlock = document.getElementById("fert-result");
+      resBlock.style.display = "block";
+      resBlock.innerText = output;
+    }
+
+    // Initially hide fertiliser card until user switches nav away from crop
+    fertCard.style.display = "none";
+
+  </script>
+</body>
+</html>
